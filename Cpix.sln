@@ -18,6 +18,10 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ReadmeQuickStartExamples", 
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "TestVectorGenerator", "TestVectorGenerator\TestVectorGenerator.csproj", "{727197E7-8742-40ED-B8D1-96659BFD7C65}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Cpix.V23", "Cpix.V23\Cpix.V23.csproj", "{46877DED-5F8B-40F8-8666-4983542E4E25}"
+EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Tests.V23", "Tests.V23\Tests.V23.csproj", "{A3809B2E-8C05-4DD8-AFFF-1728493593FD}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -44,6 +48,14 @@ Global
 		{727197E7-8742-40ED-B8D1-96659BFD7C65}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{727197E7-8742-40ED-B8D1-96659BFD7C65}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{727197E7-8742-40ED-B8D1-96659BFD7C65}.Release|Any CPU.Build.0 = Release|Any CPU
+		{46877DED-5F8B-40F8-8666-4983542E4E25}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{46877DED-5F8B-40F8-8666-4983542E4E25}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{46877DED-5F8B-40F8-8666-4983542E4E25}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{46877DED-5F8B-40F8-8666-4983542E4E25}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A3809B2E-8C05-4DD8-AFFF-1728493593FD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A3809B2E-8C05-4DD8-AFFF-1728493593FD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A3809B2E-8C05-4DD8-AFFF-1728493593FD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A3809B2E-8C05-4DD8-AFFF-1728493593FD}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
