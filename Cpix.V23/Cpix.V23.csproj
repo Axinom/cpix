@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Axinom.Cpix.V23</AssemblyName>
+    <RootNamespace>Axinom.Cpix.V23</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+    <DocumentationFile>bin\Release\netstandard2.0\Axinom.Cpix.V23.xml</DocumentationFile>
+    <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow>
+    <NoWarn>CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Manifest resource names follow RootNamespace (e.g. "Axinom.Cpix.V23.cpix.xsd"), as loaded in CpixDocument. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\Resources\Schema\2.3\cpix.xsd" Link="cpix.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.3\pskc.xsd" Link="pskc.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.3\xenc-schema.xsd" Link="xenc-schema.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.3\xmldsig-core-schema.xsd" Link="xmldsig-core-schema.xsd" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="protobuf-net" Version="2.4.0" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="4.7.1" />
+  </ItemGroup>
+
+</Project>
