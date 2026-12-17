@@ -13,7 +13,7 @@
 
 		<dependencies>
 			<dependency id="protobuf-net" version="2.4.0" />
-			<dependency id="System.Security.Cryptography.Xml" version="4.5.0" />
+			<dependency id="System.Security.Cryptography.Xml" version="4.7.1" />
 		</dependencies>
 	</metadata>
 	<!-- The input directory structure is as it exists on the release agent, not as in the solution. -->
