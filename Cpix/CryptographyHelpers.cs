@@ -1,4 +1,7 @@
-﻿using System;
+﻿using Axinom.Cpix.Internal;
+using System;
+using System.Linq;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography.Xml;
 using System.Xml;
@@ -55,6 +58,41 @@ namespace Axinom.Cpix
 				throw new WeakCertificateException($"The RSA key must be at least {Constants.MinimumRsaKeySizeInBits} bits long.");
 		}
 
+		private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+
+		static CryptographyHelpers()
+		{
+			// .NET finds transforms and canonicalization methods by their algorithm identifier
+			// through CryptoConfig. It does not know Canonical XML 1.1, so we register our own.
+			CryptoConfig.AddAlgorithm(typeof(XmlDsigC14N11Transform), Constants.CanonicalXml11Algorithm);
+
+			// In .NET (Core), SafeCanonicalizationMethods of every SignedXml instance wraps one
+			// process-wide list, so adding to it per instance would grow that list on every call
+			// and race with other threads that enumerate it during signature checks. We add our
+			// algorithm once here instead; static constructors run once and are thread-safe.
+			// Implementations that copy the list per instance are handled in CreateSignedXml().
+			AuthorizeCanonicalXml11(new SignedXml());
+		}
+
+		/// <summary>
+		/// Creates a SignedXml instance for creating or verifying CPIX signatures, which accepts
+		/// Canonical XML 1.1 (CPIX 2.4) besides the algorithms that .NET considers safe by default.
+		/// </summary>
+		internal static SignedXml CreateSignedXml(XmlDocument document)
+		{
+			var signedXml = new SignedXml(document);
+			AuthorizeCanonicalXml11(signedXml);
+
+			return signedXml;
+		}
+
+		private static void AuthorizeCanonicalXml11(SignedXml signedXml)
+		{
+			// .NET also uses this list to decide which transforms are allowed in references.
+			if (!signedXml.SafeCanonicalizationMethods.Contains(Constants.CanonicalXml11Algorithm))
+				signedXml.SafeCanonicalizationMethods.Add(Constants.CanonicalXml11Algorithm);
+		}
+
 		/// <summary>
 		/// Signs an XML element referenced by ID and places the signature element under the document root element.
 		/// Pass an empty string as the element to sign the entire document.
@@ -70,12 +108,16 @@ namespace Axinom.Cpix
 			if (signer == null)
 				throw new ArgumentNullException(nameof(signer));
 
+			if (elementToSignId != "" && document.DocumentElement.Attributes.Cast<XmlAttribute>().Any(a => a.NamespaceURI == XmlNamespace))
+			{
+				// See XmlDsigC14N11Transform for why we cannot produce correct Canonical XML 1.1 in this case.
+				throw new NotSupportedException("Parts of a CPIX document cannot be signed if the CPIX element has xml:* attributes (such as xml:lang or xml:base).");
+			}
+
 			using (var signingKey = signer.GetRSAPrivateKey())
 			{
-				var signedXml = new SignedXml(document)
-				{
-					SigningKey = signingKey
-				};
+				var signedXml = CreateSignedXml(document);
+				signedXml.SigningKey = signingKey;
 
 				// Add each content key assignment rule element as a reference to sign.
 				var whatToSign = new Reference
@@ -98,6 +140,10 @@ namespace Axinom.Cpix
 					whatToSign.Uri = "#" + elementToSignId;
 				}
 
+				// Without an explicit transform, the signed data would be canonicalized with
+				// Canonical XML 1.0. CPIX 2.4 requires Canonical XML 1.1.
+				whatToSign.AddTransform(new XmlDsigC14N11Transform());
+
 				signedXml.AddReference(whatToSign);
 
 				// A nice strong algorithm without known weaknesses that are easily exploitable.
@@ -105,8 +151,8 @@ namespace Axinom.Cpix
 				// have public visibility in the .NET Core version of the library.
 				signedXml.SignedInfo.SignatureMethod = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha512";
 
-				// Canonical XML 1.0 (omit comments); I suppose it works fine, no deep thoughts about this.
-				signedXml.SignedInfo.CanonicalizationMethod = SignedXml.XmlDsigCanonicalizationUrl;
+				// Canonical XML 1.1 (omit comments), as required by CPIX 2.4.
+				signedXml.SignedInfo.CanonicalizationMethod = Constants.CanonicalXml11Algorithm;
 
 				// Signer certificate must be delivered with the signature.
 				signedXml.KeyInfo.AddClause(new KeyInfoX509Data(signer));

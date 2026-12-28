@@ -2,6 +2,8 @@
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Xml;
+using System.Xml.Schema;
 using Xunit;
 
 namespace Axinom.Cpix.Tests
@@ -40,7 +42,14 @@ namespace Axinom.Cpix.Tests
 			{
 				SystemId = Guid.NewGuid(),
 				KeyId = Guid.NewGuid(),
-				UriExtXKey = "anything is valid"
+				ContentProtectionData = "<pssh>data</pssh>",
+				Robustness = "HW_SECURE_ALL"
+			})));
+			Assert.Null(Record.Exception(() => document.DrmSystems.Add(new DrmSystem
+			{
+				SystemId = Guid.NewGuid(),
+				KeyId = Guid.NewGuid(),
+				HlsAllowedCpc = "com.example.drm:SW/HW"
 			})));
 			Assert.Null(Record.Exception(() => document.DrmSystems.Add(new DrmSystem
 			{
@@ -60,7 +69,7 @@ namespace Axinom.Cpix.Tests
 				KeyId = Guid.NewGuid(),
 				HlsSignalingData = new HlsSignalingData
 				{
-					MasterPlaylistData = "test",
+					MultiVariantPlaylistData = "test",
 					MediaPlaylistData = "test"
 				}
 			})));
@@ -69,30 +78,6 @@ namespace Axinom.Cpix.Tests
 				SystemId = Guid.NewGuid(),
 				KeyId = Guid.NewGuid(),
 				SmoothStreamingProtectionHeaderData = "test"
-			})));
-			Assert.Null(Record.Exception(() => document.DrmSystems.Add(new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = Guid.NewGuid(),
-				HdsSignalingData = "<aa:drmAdditionalHeader xmlns:aa=\"urn:test\">data</aa:drmAdditionalHeader>"
-			})));
-		}
-		
-		[Fact]
-		public void AddDrmSystem_WithBothHlsSignalingDataAndUriExtXKey_Succeeds()
-		{
-			var document = new CpixDocument();
-
-			Assert.Null(Record.Exception(() => document.DrmSystems.Add(new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = Guid.NewGuid(),
-				UriExtXKey = "anything is valid",
-				HlsSignalingData = new HlsSignalingData()
-				{
-					MasterPlaylistData = "master",
-					MediaPlaylistData = "media"
-				}
 			})));
 		}
 
@@ -127,25 +112,14 @@ namespace Axinom.Cpix.Tests
 			{
 				SystemId = Guid.NewGuid(),
 				KeyId = Guid.NewGuid(),
-				HdsSignalingData = "<drmAdditionalHeader></drmAdditionalHeader><drmAdditionalHeader></drmAdditionalHeader>"
-			}));
-			Assert.Throws<InvalidCpixDataException>(() => document.DrmSystems.Add(new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = Guid.NewGuid(),
-				HdsSignalingData = "<unexpectedHdsHeader></unexpectedHdsHeader>"
-			}));
-			Assert.Throws<InvalidCpixDataException>(() => document.DrmSystems.Add(new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = Guid.NewGuid(),
-				HdsSignalingData = "<undeclaredprefix:drmAdditionalHeader></undeclaredprefix:drmAdditionalHeader>"
-			}));
-			Assert.Throws<InvalidCpixDataException>(() => document.DrmSystems.Add(new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = Guid.NewGuid(),
 				Pssh = "notbase64!"
+			}));
+			// Robustness is an attribute of the content protection data in CPIX.
+			Assert.Throws<InvalidCpixDataException>(() => document.DrmSystems.Add(new DrmSystem
+			{
+				SystemId = Guid.NewGuid(),
+				KeyId = Guid.NewGuid(),
+				Robustness = "HW_SECURE_ALL"
 			}));
 		}
 
@@ -179,17 +153,49 @@ namespace Axinom.Cpix.Tests
 				SystemId = Guid.NewGuid(),
 				KeyId = document.ContentKeys.First().Id,
 				ContentProtectionData = "<pssh>data</pssh>",
-				HdsSignalingData = "<drmAdditionalHeader>data</drmAdditionalHeader>",
+				Robustness = "HW_SECURE_ALL",
 				Pssh = Convert.ToBase64String(new byte[] { 0x11, 0x22, 0x33 }),
 				HlsSignalingData = new HlsSignalingData
 				{
-					MasterPlaylistData = "hlsmasterdata1",
+					MultiVariantPlaylistData = "hlsmultivariantdata1",
 					MediaPlaylistData = "hlsmediadata2"
 				},
+				HlsAllowedCpc = "com.example.drm:SW/HW",
 				SmoothStreamingProtectionHeaderData = "smoothstreamingdata"
 			});
 
-			Assert.Null(Record.Exception(() => document.Save(new MemoryStream())));
+			var buffer = new MemoryStream();
+			Assert.Null(Record.Exception(() => document.Save(buffer)));
+
+			buffer.Position = 0;
+			TestHelpers.ValidateAgainstOfficialSchema(buffer);
+		}
+
+		[Fact]
+		public void Save_WithMultiVariantPlaylistData_WritesMultiVariantPlaylistType()
+		{
+			var document = new CpixDocument();
+			var contentKey = TestHelpers.GenerateContentKey();
+
+			document.ContentKeys.Add(contentKey);
+			document.DrmSystems.Add(new DrmSystem
+			{
+				SystemId = Guid.NewGuid(),
+				KeyId = contentKey.Id,
+				HlsSignalingData = new HlsSignalingData
+				{
+					MultiVariantPlaylistData = "multivariant",
+					MediaPlaylistData = "media"
+				}
+			});
+
+			var xml = TestHelpers.SaveToXml(document);
+			var playlists = xml.SelectNodes("/cpix:CPIX/cpix:DRMSystemList/cpix:DRMSystem/cpix:HLSSignalingData/@playlist", TestHelpers.CreateNamespaceManager(xml))
+				.Cast<XmlAttribute>()
+				.Select(a => a.Value)
+				.ToArray();
+
+			Assert.Equal(new[] { "multiVariant", "media" }, playlists);
 		}
 
 		[Fact]
@@ -239,7 +245,72 @@ namespace Axinom.Cpix.Tests
 			var drmSystem = document.DrmSystems.First();
 
 			Assert.NotNull(drmSystem.HlsSignalingData.MediaPlaylistData);
-			Assert.Null(drmSystem.HlsSignalingData.MasterPlaylistData);
+			Assert.Null(drmSystem.HlsSignalingData.MultiVariantPlaylistData);
+		}
+
+		[Fact]
+		public void Load_WithCpixContainingMultiVariantPlaylistData_Succeeds()
+		{
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\" kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><HLSSignalingData playlist=\"multiVariant\">bXVsdGk=</HLSSignalingData><HLSSignalingData playlist=\"media\">bWVkaWE=</HLSSignalingData></DRMSystem></DRMSystemList></CPIX>";
+
+			var document = CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(Cpix)));
+			var drmSystem = document.DrmSystems.Single();
+
+			Assert.Equal("multi", drmSystem.HlsSignalingData.MultiVariantPlaylistData);
+			Assert.Equal("media", drmSystem.HlsSignalingData.MediaPlaylistData);
+		}
+
+		[Fact]
+		public void Load_WithCpixContainingLegacyMasterPlaylistData_SucceedsWithDataInterpretedAsMultiVariantPlaylistData()
+		{
+			// CPIX 2.3 called the multiVariant playlist "master", and AWS SPEKE v2.1 still sends
+			// "master" in CPIX 2.4 documents. The official 2.4 schema rejects it, but we accept it.
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\" kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><HLSSignalingData playlist=\"master\">bXVsdGk=</HLSSignalingData><HLSSignalingData playlist=\"media\">bWVkaWE=</HLSSignalingData></DRMSystem></DRMSystemList></CPIX>";
+
+			var document = CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(Cpix)));
+			var drmSystem = document.DrmSystems.Single();
+
+			Assert.Equal("multi", drmSystem.HlsSignalingData.MultiVariantPlaylistData);
+			Assert.Equal("media", drmSystem.HlsSignalingData.MediaPlaylistData);
+
+			// The loaded element passes through unchanged when the document is saved again.
+			document.ContentKeyPeriods.Add(new ContentKeyPeriod { Id = "period1", Index = 1 });
+			var reloaded = TestHelpers.Reload(document, validateAgainstOfficialSchema: false);
+			Assert.Equal("multi", reloaded.DrmSystems.Single().HlsSignalingData.MultiVariantPlaylistData);
+		}
+
+		[Fact]
+		public void Load_WithCpixContainingBothMasterAndMultiVariantPlaylistData_Fails()
+		{
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\" kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><HLSSignalingData playlist=\"master\">YWE=</HLSSignalingData><HLSSignalingData playlist=\"multiVariant\">YWE=</HLSSignalingData></DRMSystem></DRMSystemList></CPIX>";
+
+			var ex = Assert.Throws<InvalidCpixDataException>(() => CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(Cpix))));
+
+			Assert.Contains("only one HLSSignalingData element for the multiVariant playlist", ex.Message);
+		}
+
+		[Fact]
+		public void Load_WithCpixContainingRobustnessWithoutContentProtectionData_Succeeds()
+		{
+			// Lenient on load: the schema allows an empty ContentProtectionData element with only the robustness attribute.
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"edef8ba9-79d6-4ace-a3c8-27dcd51d21ed\" kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\"><ContentProtectionData robustness=\"HW_SECURE_ALL\"></ContentProtectionData></DRMSystem></DRMSystemList></CPIX>";
+
+			var document = CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(Cpix)));
+			var drmSystem = document.DrmSystems.Single();
+
+			Assert.Null(drmSystem.ContentProtectionData);
+			Assert.Equal("HW_SECURE_ALL", drmSystem.Robustness);
+		}
+
+		[Theory]
+		[InlineData("<URIExtXKey>YmxhaA==</URIExtXKey>")]
+		[InlineData("<HDSSignalingData>YmxhaA==</HDSSignalingData>")]
+		public void Load_WithCpixContainingElementRemovedInCpix24_Fails(string removedElement)
+		{
+			// CPIX 2.4 removed URIExtXKey and HDSSignalingData. Use Axinom.Cpix.V23 for such documents.
+			var cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f09e2753-9ea1-4621-a037-653eb09cb2e7\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"94ce86fb-07ff-4f43-adb8-93d2fa968ca2\" kid=\"f09e2753-9ea1-4621-a037-653eb09cb2e7\">" + removedElement + "</DRMSystem></DRMSystemList></CPIX>";
+
+			Assert.Throws<XmlSchemaValidationException>(() => CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(cpix))));
 		}
 
 		[Fact]
@@ -254,19 +325,6 @@ namespace Axinom.Cpix.Tests
 		}
 
 		[Fact]
-		public void Load_WithCpixContainingDrmSystemWithBothHlsSignalingDataAndUriExtXKey_Succeeds()
-		{
-			// Add doesn't allow both, but we're more lenient in loading pre-existing documents.
-			const string CpixContainingDrmSystemWithBothHlsSignalingDataAndUriExtXKey = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:xsd=\"http://www.w3.org/2001/XMLSchema\" xmlns=\"urn:dashif:org:cpix\" xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\" xmlns:enc=\"http://www.w3.org/2001/04/xmlenc#\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f09e2753-9ea1-4621-a037-653eb09cb2e7\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList><DRMSystemList><DRMSystem systemId=\"94ce86fb-07ff-4f43-adb8-93d2fa968ca2\" kid=\"f09e2753-9ea1-4621-a037-653eb09cb2e7\"><URIExtXKey>YmxhaA==</URIExtXKey><HLSSignalingData playlist=\"master\">YmxhaA==</HLSSignalingData><HLSSignalingData playlist=\"media\">b2Vo</HLSSignalingData></DRMSystem></DRMSystemList></CPIX>";
-
-			var document = CpixDocument.Load(new MemoryStream(Encoding.UTF8.GetBytes(CpixContainingDrmSystemWithBothHlsSignalingDataAndUriExtXKey)));
-			var drmSystem = document.DrmSystems.First();
-
-			Assert.NotNull(drmSystem.UriExtXKey);
-			Assert.NotNull(drmSystem.HlsSignalingData);
-		}
-
-		[Fact]
 		public void RoundTrip_WithSignedDrmSystemCollection_Succeeds()
 		{
 			var document = new CpixDocument();
@@ -278,13 +336,14 @@ namespace Axinom.Cpix.Tests
 				SystemId = Guid.NewGuid(),
 				KeyId = contentKey.Id,
 				ContentProtectionData = "<pssh>data</pssh>",
-				HdsSignalingData = "<drmAdditionalHeader>data</drmAdditionalHeader>",
+				Robustness = "HW_SECURE_ALL",
 				Pssh = Convert.ToBase64String(new byte[] { 0x11, 0x22, 0x33 }),
 				HlsSignalingData = new HlsSignalingData
 				{
-					MasterPlaylistData = "hlsmasterdata1",
+					MultiVariantPlaylistData = "hlsmultivariantdata1",
 					MediaPlaylistData = "hlsmediadata2"
 				},
+				HlsAllowedCpc = "com.example.drm:SW/HW",
 				SmoothStreamingProtectionHeaderData = "smoothstreamingdata"
 			};
 
@@ -298,32 +357,12 @@ namespace Axinom.Cpix.Tests
 			Assert.Equal(drmSystem.SystemId, document.DrmSystems.First().SystemId);
 			Assert.Equal(drmSystem.KeyId, document.DrmSystems.First().KeyId);
 			Assert.Equal(drmSystem.ContentProtectionData, document.DrmSystems.First().ContentProtectionData);
-			Assert.Equal(drmSystem.HdsSignalingData, document.DrmSystems.First().HdsSignalingData);
+			Assert.Equal(drmSystem.Robustness, document.DrmSystems.First().Robustness);
 			Assert.Equal(drmSystem.Pssh, document.DrmSystems.First().Pssh);
-			Assert.Equal(drmSystem.HlsSignalingData.MasterPlaylistData, document.DrmSystems.First().HlsSignalingData.MasterPlaylistData);
+			Assert.Equal(drmSystem.HlsSignalingData.MultiVariantPlaylistData, document.DrmSystems.First().HlsSignalingData.MultiVariantPlaylistData);
 			Assert.Equal(drmSystem.HlsSignalingData.MediaPlaylistData, document.DrmSystems.First().HlsSignalingData.MediaPlaylistData);
+			Assert.Equal(drmSystem.HlsAllowedCpc, document.DrmSystems.First().HlsAllowedCpc);
 			Assert.Equal(drmSystem.SmoothStreamingProtectionHeaderData, document.DrmSystems.First().SmoothStreamingProtectionHeaderData);
-		}
-
-		[Fact]
-		public void RoundTrip_WithUriExtXKey_Succeeds()
-		{
-			var document = new CpixDocument();
-			var contentKey = TestHelpers.GenerateContentKey();
-			var drmSystem = new DrmSystem
-			{
-				SystemId = Guid.NewGuid(),
-				KeyId = contentKey.Id,
-				UriExtXKey = "uridata"
-			};
-
-			document.ContentKeys.Add(contentKey);
-			document.DrmSystems.Add(drmSystem);
-			document = TestHelpers.Reload(document);
-
-			Assert.Single(document.ContentKeys);
-			Assert.Single(document.DrmSystems);
-			Assert.Equal(drmSystem.UriExtXKey, document.DrmSystems.First().UriExtXKey);
 		}
 	}
 }

@@ -3,6 +3,7 @@ using System;
 using System.Linq;
 using System.Security;
 using System.Security.Cryptography;
+using System.Text;
 using System.Xml;
 
 namespace Axinom.Cpix
@@ -24,7 +25,19 @@ namespace Axinom.Cpix
 				KeyId = entity.Id,
 				ExplicitIv = entity.ExplicitIv,
 				CommonEncryptionScheme = entity.CommonEncryptionScheme,
+				ContentId = entity.ContentId,
 			};
+
+			if (entity.HdcpData != null)
+			{
+				element.HdcpData = new HdcpDataElement
+				{
+					HlsHdcpLevel = entity.HdcpData.HlsHdcpLevel
+				};
+
+				if (entity.HdcpData.OutputProtectionData != null)
+					element.HdcpData.OutputProtectionData = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.HdcpData.OutputProtectionData));
+			}
 
 			// We support content keys without a value because many packagers
 			// create such documents for requesting keys from key services,
@@ -103,9 +116,10 @@ namespace Axinom.Cpix
 
 			byte[] value = null;
 
-			if (contentKey.HasEncryptedValue && Document.ContentKeysAreReadable)
+			// With CPIX 2.4, content keys may be encrypted with different document keys.
+			if (contentKey.HasEncryptedValue && Document.TryGetLoadedDocumentKey(contentKey.KeyId, out var documentKey, out var macKey))
 			{
-				var mac = new HMACSHA512(Document.MacKey);
+				var mac = new HMACSHA512(macKey);
 
 				var calculatedMac = mac.ComputeHash(contentKey.Data.Secret.EncryptedValue.CipherData.CipherValue);
 
@@ -119,7 +133,7 @@ namespace Axinom.Cpix
 				{
 					BlockSize = 128,
 					KeySize = 256,
-					Key = Document.DocumentKey,
+					Key = documentKey,
 					Mode = CipherMode.CBC,
 					Padding = PaddingMode.PKCS7,
 					IV = iv
@@ -139,11 +153,26 @@ namespace Axinom.Cpix
 				// Value is encrypted and we cannot read it. Nothing to do here.
 			}
 
+			HdcpData hdcpData = null;
+
+			if (contentKey.HdcpData != null)
+			{
+				hdcpData = new HdcpData
+				{
+					HlsHdcpLevel = contentKey.HdcpData.HlsHdcpLevel
+				};
+
+				if (contentKey.HdcpData.OutputProtectionData != null)
+					hdcpData.OutputProtectionData = Encoding.UTF8.GetString(Convert.FromBase64String(contentKey.HdcpData.OutputProtectionData));
+			}
+
 			return new ContentKey
 			{
 				Id = contentKey.KeyId,
 				ExplicitIv = contentKey.ExplicitIv,
 				CommonEncryptionScheme = contentKey.CommonEncryptionScheme,
+				ContentId = contentKey.ContentId,
+				HdcpData = hdcpData,
 				Value = value,
 				IsLoadedEncryptedKey = contentKey.HasEncryptedValue
 			};
@@ -153,6 +182,9 @@ namespace Axinom.Cpix
 		{
 			if (this.Any(key => key.Id == entity.Id))
 				throw new InvalidOperationException("The collection already contains a content key with the same ID.");
+
+			if (Document.UsesMultipleDocumentKeys)
+				throw new InvalidOperationException("New content keys cannot be added to a loaded CPIX document that uses several document keys. This library can read such documents but only writes documents with a single document key.");
 
 			if (!Document.ContentKeysAreReadable)
 				throw new InvalidOperationException("New content keys cannot be added to a loaded CPIX document that contains encrypted content keys if you do not possess a delivery key.");

@@ -37,22 +37,26 @@ namespace Axinom.Cpix
 						Certificate = entity.Certificate.GetRawCertData()
 					}
 				},
-				DocumentKey = new DocumentKeyElement
+				// A single document key that encrypts all content keys, so no encryptsKey
+				// attribute. CPIX 2.4 has no Algorithm attribute here: it is always AES-256-CBC.
+				DocumentKeys = new[]
 				{
-					Algorithm = Constants.Aes256CbcAlgorithm,
-					Data = new DataElement
+					new DocumentKeyElement
 					{
-						Secret = new SecretDataElement
+						Data = new DataElement
 						{
-							EncryptedValue = new EncryptedXmlValue
+							Secret = new SecretDataElement
 							{
-								EncryptionMethod = new EncryptionMethodDeclaration
+								EncryptedValue = new EncryptedXmlValue
 								{
-									Algorithm = Constants.RsaOaepAlgorithm
-								},
-								CipherData = new CipherDataContainer
-								{
-									CipherValue = encryptedDocumentKey
+									EncryptionMethod = new EncryptionMethodDeclaration
+									{
+										Algorithm = Constants.RsaOaepAlgorithm
+									},
+									CipherData = new CipherDataContainer
+									{
+										CipherValue = encryptedDocumentKey
+									}
 								}
 							}
 						}
@@ -88,22 +92,30 @@ namespace Axinom.Cpix
 
 			var certificate = new X509Certificate2(Convert.FromBase64String(certificateNode.InnerText));
 
-			// If we do not already have the document secrets available, try to load them.
-			if (Document.DocumentKey == null)
+			// CPIX 2.4 allows several document keys, each encrypting some of the content keys.
+			// We look at the structure of every delivery data element (not just the ones we can
+			// decrypt), so that we know whether the document can be extended.
+			var documentKeyElements = element.SelectNodes("cpix:DocumentKey", namespaces).OfType<XmlElement>().ToList();
+
+			if (documentKeyElements.Count > 1 || documentKeyElements.Any(e => e.HasAttribute("encryptsKey")))
+				Document.MarkAsUsingMultipleDocumentKeys();
+
+			var matchingRecipientCertificate = Document.RecipientCertificates.FirstOrDefault(c => c.Thumbprint == certificate.Thumbprint);
+
+			if (matchingRecipientCertificate != null)
 			{
-				var matchingRecipientCertificate = Document.RecipientCertificates.FirstOrDefault(c => c.Thumbprint == certificate.Thumbprint);
+				// Yes, we have a delivery key! Use this delivery key to load the delivery data.
+				var deliveryData = XmlHelpers.Deserialize<DeliveryDataElement>(element);
+				deliveryData.LoadTimeValidate();
 
-				if (matchingRecipientCertificate != null)
+				var rsa = matchingRecipientCertificate.GetRSAPrivateKey();
+				var macKey = rsa.Decrypt(deliveryData.MacMethod.Key.CipherData.CipherValue, RSAEncryptionPadding.OaepSHA1);
+
+				foreach (var documentKeyElement in deliveryData.DocumentKeys)
 				{
-					// Yes, we have a delivery key! Use this delivery key to load the delivery data.
-					var deliveryData = XmlHelpers.Deserialize<DeliveryDataElement>(element);
-					deliveryData.LoadTimeValidate();
+					var documentKey = rsa.Decrypt(documentKeyElement.Data.Secret.EncryptedValue.CipherData.CipherValue, RSAEncryptionPadding.OaepSHA1);
 
-					var rsa = matchingRecipientCertificate.GetRSAPrivateKey();
-					var macKey = rsa.Decrypt(deliveryData.MacMethod.Key.CipherData.CipherValue, RSAEncryptionPadding.OaepSHA1);
-					var documentKey = rsa.Decrypt(deliveryData.DocumentKey.Data.Secret.EncryptedValue.CipherData.CipherValue, RSAEncryptionPadding.OaepSHA1);
-
-					Document.ImportKeys(documentKey, macKey);
+					Document.ImportLoadedDocumentKey(documentKeyElement.GetEncryptedKeyIds(), documentKey, macKey);
 				}
 			}
 
@@ -116,6 +128,9 @@ namespace Axinom.Cpix
 
 			if (AllItems.Any(i => i.Certificate == entity.Certificate || i.Certificate.Thumbprint == entity.Certificate.Thumbprint))
 				throw new InvalidOperationException("The collection already contains a recipient identified by the same certificate.");
+
+			if (Document.UsesMultipleDocumentKeys)
+				throw new InvalidOperationException("Recipients cannot be added to a loaded CPIX document that uses several document keys. This library can read such documents but only writes documents with a single document key.");
 
 			// If there were no recipients before and we just added one, this means that keys will from now on be encrypted.
 			// We thus need to make sure that all keys are new keys - loaded keys that remain clear are not tolerable!

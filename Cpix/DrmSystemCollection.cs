@@ -22,25 +22,26 @@ namespace Axinom.Cpix
 			{
 				SystemId = entity.SystemId,
 				KeyId = entity.KeyId,
+				HlsAllowedCpc = entity.HlsAllowedCpc,
 				Pssh = entity.Pssh,
 				SmoothStreamingProtectionHeaderData = entity.SmoothStreamingProtectionHeaderData
 			};
 
 			if (entity.ContentProtectionData != null)
-				drmSystemElement.ContentProtectionData = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.ContentProtectionData));
+			{
+				drmSystemElement.ContentProtectionData = new ContentProtectionDataElement
+				{
+					Robustness = entity.Robustness,
+					Value = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.ContentProtectionData))
+				};
+			}
 
-			if (entity.UriExtXKey != null)
-				drmSystemElement.UriExtXKey = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.UriExtXKey));
-
-			if (entity.HdsSignalingData != null)
-				drmSystemElement.HdsSignalingData = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.HdsSignalingData));
-
-			if (entity.HlsSignalingData?.MasterPlaylistData != null)
+			if (entity.HlsSignalingData?.MultiVariantPlaylistData != null)
 			{
 				drmSystemElement.HlsSignalingData.Add(new HlsSignalingDataElement
 				{
-					Playlist = HlsPlaylistType.Master,
-					Value = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.HlsSignalingData.MasterPlaylistData))
+					Playlist = HlsPlaylistType.MultiVariant,
+					Value = Convert.ToBase64String(Encoding.UTF8.GetBytes(entity.HlsSignalingData.MultiVariantPlaylistData))
 				});
 			}
 
@@ -66,34 +67,36 @@ namespace Axinom.Cpix
 			{
 				SystemId = drmSystemElement.SystemId,
 				KeyId = drmSystemElement.KeyId,
+				HlsAllowedCpc = drmSystemElement.HlsAllowedCpc,
 				Pssh = drmSystemElement.Pssh,
 				SmoothStreamingProtectionHeaderData = drmSystemElement.SmoothStreamingProtectionHeaderData
 			};
 
 			if (drmSystemElement.ContentProtectionData != null)
-				drmSystem.ContentProtectionData = Encoding.UTF8.GetString(Convert.FromBase64String(drmSystemElement.ContentProtectionData));
+			{
+				drmSystem.Robustness = drmSystemElement.ContentProtectionData.Robustness;
 
-			if (drmSystemElement.UriExtXKey != null)
-				drmSystem.UriExtXKey = Encoding.UTF8.GetString(Convert.FromBase64String(drmSystemElement.UriExtXKey));
-
-			if (drmSystemElement.HdsSignalingData != null)
-				drmSystem.HdsSignalingData = Encoding.UTF8.GetString(Convert.FromBase64String(drmSystemElement.HdsSignalingData));
+				// The element may be empty if it only carries the robustness attribute.
+				if (!string.IsNullOrEmpty(drmSystemElement.ContentProtectionData.Value))
+					drmSystem.ContentProtectionData = Encoding.UTF8.GetString(Convert.FromBase64String(drmSystemElement.ContentProtectionData.Value));
+			}
 
 			if (drmSystemElement.HlsSignalingData.Count > 0)
 			{
 				drmSystem.HlsSignalingData = new HlsSignalingData();
 
+				// LoadTimeValidate() has ensured that there is at most one of each.
 				var mediaPlaylistDataAsBase64 = drmSystemElement.HlsSignalingData
-					.SingleOrDefault(d => d.Playlist == null || string.Equals(d.Playlist, HlsPlaylistType.Media, StringComparison.InvariantCulture))?.Value;
+					.SingleOrDefault(d => d.IsMediaPlaylistData)?.Value;
 
-				var masterPlaylistDataAsBase64 = drmSystemElement.HlsSignalingData
-					.SingleOrDefault(d => string.Equals(d.Playlist, HlsPlaylistType.Master, StringComparison.InvariantCulture))?.Value;
+				var multiVariantPlaylistDataAsBase64 = drmSystemElement.HlsSignalingData
+					.SingleOrDefault(d => d.IsMultiVariantPlaylistData)?.Value;
 
 				if (mediaPlaylistDataAsBase64 != null)
 					drmSystem.HlsSignalingData.MediaPlaylistData = Encoding.UTF8.GetString(Convert.FromBase64String(mediaPlaylistDataAsBase64));
 
-				if (masterPlaylistDataAsBase64 != null)
-					drmSystem.HlsSignalingData.MasterPlaylistData = Encoding.UTF8.GetString(Convert.FromBase64String(masterPlaylistDataAsBase64));
+				if (multiVariantPlaylistDataAsBase64 != null)
+					drmSystem.HlsSignalingData.MultiVariantPlaylistData = Encoding.UTF8.GetString(Convert.FromBase64String(multiVariantPlaylistDataAsBase64));
 			}
 
 			return drmSystem;

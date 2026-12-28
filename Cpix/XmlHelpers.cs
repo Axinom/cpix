@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 using System.Xml.Serialization;
+using System.Xml.XPath;
 
 namespace Axinom.Cpix
 {
@@ -219,6 +220,28 @@ namespace Axinom.Cpix
 			manager.AddNamespace("ds", Constants.XmlDigitalSignatureNamespace);
 
 			return manager;
+		}
+
+		/// <summary>
+		/// Throws InvalidCpixDataException if the string is not a well-formed XML fragment.
+		/// </summary>
+		/// <param name="description">Describes the value in the error message, e.g. "The content protection data".</param>
+		internal static void ValidateWellFormedXmlFragment(string xml, string description)
+		{
+			try
+			{
+				using (var reader = XmlReader.Create(
+					new MemoryStream(Encoding.UTF8.GetBytes(xml)),
+					new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment }))
+				{
+					var temp = new XPathDocument(reader);
+				}
+			}
+			catch (Exception ex)
+			{
+				throw new InvalidCpixDataException(
+					$"{description} must be a well-formed XML fragment. Error details: {ex.Message}", ex);
+			}
 		}
 
 		/// <summary>

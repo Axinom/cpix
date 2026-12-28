@@ -19,8 +19,12 @@ namespace Axinom.Cpix
 			{
 				Id = entity.Id,
 				Index = entity.Index,
+				Label = entity.Label,
 				Start = entity.Start,
-				End = entity.End
+				End = entity.End,
+				StartOffset = entity.StartOffset,
+				EndOffset = entity.EndOffset,
+				Duration = entity.Duration
 			};
 
 			return XmlHelpers.AppendChildAndReuseNamespaces(contentKeyPeriodElement, container);
@@ -34,8 +38,12 @@ namespace Axinom.Cpix
 			{
 				Id = contentKeyPeriodElement.Id,
 				Index = contentKeyPeriodElement.Index,
+				Label = contentKeyPeriodElement.Label,
 				Start = contentKeyPeriodElement.Start,
-				End = contentKeyPeriodElement.End
+				End = contentKeyPeriodElement.End,
+				StartOffset = contentKeyPeriodElement.StartOffset,
+				EndOffset = contentKeyPeriodElement.EndOffset,
+				Duration = contentKeyPeriodElement.Duration
 			};
 
 			return contentKeyPeriod;

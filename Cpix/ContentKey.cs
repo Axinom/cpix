@@ -27,12 +27,27 @@ namespace Axinom.Cpix
 		public byte[] ExplicitIv { get; set; }
 
 		/// <summary>
-		/// Gets or sets the Common Encryption protection scheme that the content key
-		/// is intended to be used with. When set, the value shall be a 4-character
-		/// protection scheme name, one of "cenc", "cens", "cbc1", "cbcs". If omitted,
-		/// then content may be encrypted using any Common Encryption protection scheme.
+		/// Gets or sets the encryption scheme that the content key is intended to be
+		/// used with. When set on a new content key, the value shall be a Common
+		/// Encryption protection scheme name ("cenc", "cens", "cbc1", "cbcs") or an HLS
+		/// encryption method ("AES-128", "SAMPLE-AES", "SAMPLE-AES-CTR"). If omitted,
+		/// then content may be encrypted using any encryption scheme. Loaded content
+		/// keys may have other values.
 		/// </summary>
 		public string CommonEncryptionScheme { get; set; }
+
+		/// <summary>
+		/// Gets or sets the identifier of the asset or content that this key protects.
+		/// This allows one document to carry the keys of several assets. It cannot be
+		/// used together with the document-level <see cref="CpixDocument.ContentId"/>.
+		/// </summary>
+		public string ContentId { get; set; }
+
+		/// <summary>
+		/// Gets or sets the HDCP information for this content key, to be inserted into
+		/// HLS playlists and/or DASH manifests.
+		/// </summary>
+		public HdcpData HdcpData { get; set; }
 
 		/// <summary>
 		/// Gets whether the content key is a loaded encrypted content key.
@@ -43,6 +58,8 @@ namespace Axinom.Cpix
 		{
 			ValidateEntity(document);
 
+			HdcpData?.ValidateLoaded();
+
 			// We skip length check if we do not have a value for an encrypted key (it will be read-only).
 			if (IsLoadedEncryptedKey && Value != null)
 				ValidateContentKeyValueAndSize(document);
@@ -51,6 +68,16 @@ namespace Axinom.Cpix
 		internal override void ValidateNewEntity(CpixDocument document)
 		{
 			ValidateEntity(document);
+
+			// Only checked for new keys, to stay lenient with documents made by others.
+			if (CommonEncryptionScheme != null && !Constants.ValidCommonEncryptionSchemes.Contains(CommonEncryptionScheme))
+			{
+				throw new InvalidCpixDataException(
+					$"The encryption scheme associated with content keys must be one of " +
+					$"{string.Join(", ", Constants.ValidCommonEncryptionSchemes.Select(x => $"'{x}'"))}.");
+			}
+
+			HdcpData?.ValidateNew();
 
 			ValidateContentKeyValueAndSize(document);
 		}
@@ -62,13 +89,6 @@ namespace Axinom.Cpix
 
 			if (ExplicitIv != null && ExplicitIv.Length != Constants.ContentKeyExplicitIvLengthInBytes)
 				throw new InvalidCpixDataException($"The explicit IVs associated with content keys must be {Constants.ContentKeyExplicitIvLengthInBytes} byte long.");
-
-			if (CommonEncryptionScheme != null && !Constants.ValidCommonEncryptionSchemes.Contains(CommonEncryptionScheme))
-			{
-				throw new InvalidCpixDataException(
-					$"The Common Encryption protection scheme associated with content keys must be one of" +
-					$"{string.Join(", ", Constants.ValidCommonEncryptionSchemes.Select(x => $"'{x}'"))}.");
-			}
 		}
 
 		private void ValidateContentKeyValueAndSize(CpixDocument document)

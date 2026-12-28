@@ -57,9 +57,14 @@ namespace Axinom.Cpix
 
 		/// <summary>
 		/// Gets or sets the version of this CPIX document. The value shall reference a published version of
-		/// the CPIX Guidelines and be structured as majorVersion.minorVersion (Example: '2.3'). If the CPIX
+		/// the CPIX Guidelines and be structured as majorVersion.minorVersion (Example: '2.4'). If the CPIX
 		/// client knows that it doesn’t support all the features of a given CPIX version, it needs to behave
 		/// according to the recommendations of the API used to exchange the CPIX document.
+		///
+		/// New documents get version '2.4', the version this library implements. Set it to null to omit the
+		/// version. Loaded documents keep the version they declare, or none. Documents declaring another
+		/// version are loaded as long as they are valid according to the CPIX 2.4 schema, and are processed
+		/// according to CPIX 2.4.
 		/// </summary>
 		public string Version
 		{
@@ -68,20 +73,8 @@ namespace Axinom.Cpix
 			{
 				VerifyIsNotReadOnly();
 
-				if (value != null)
-				{
-					const string versionFormatPattern = @"^(\d+).(\d+)$";
-					var match = Regex.Match(value, versionFormatPattern);
-
-					if (!match.Success)
-						throw new InvalidCpixDataException($"Invalid CPIX document version: '{value}'. The expected format is 'MajorVersion.MinorVersion'.");
-
-					var majorVersion = uint.Parse(match.Groups[1].Value);
-					var minorVersion = uint.Parse(match.Groups[2].Value);
-
-					if (majorVersion < 2 || minorVersion < 3)
-						throw new InvalidCpixDataException($"Invalid CPIX document version: '{value}'. The version attribute is available from CPIX 2.3.");
-				}
+				if (value != null && !Regex.IsMatch(value, @"^\d+\.\d+$"))
+					throw new InvalidCpixDataException($"Invalid CPIX document version: '{value}'. The expected format is 'MajorVersion.MinorVersion'.");
 
 				_version = value;
 			}
@@ -118,11 +111,25 @@ namespace Axinom.Cpix
 		/// <summary>
 		/// Whether the values of content keys are readable.
 		/// If false, you can only read the metadata, not the values themselves.
-		/// 
+		///
 		/// This is always true for new documents. This may be false for loaded documents
 		/// if the content keys are encrypted and we do not possess any of the delivery keys.
+		/// For loaded documents that use several document keys, this is false if any
+		/// encrypted content key could not be decrypted with the delivery keys we possess.
 		/// </summary>
-		public bool ContentKeysAreReadable => Recipients.LoadedItems.Count() == 0 || DocumentKey != null;
+		public bool ContentKeysAreReadable
+		{
+			get
+			{
+				if (!Recipients.LoadedItems.Any())
+					return true;
+
+				if (UsesMultipleDocumentKeys)
+					return ContentKeys.LoadedItems.Where(key => key.IsLoadedEncryptedKey).All(key => key.Value != null);
+
+				return DocumentKey != null;
+			}
+		}
 
 		/// <summary>
 		/// Gets whether the document is read-only.
@@ -216,6 +223,7 @@ namespace Axinom.Cpix
 				collection.ValidateCollectionStateBeforeSave();
 
 			ValidateConstraintsBetweenDrmSystemsAndContentKeys(DrmSystems, ContentKeys);
+			ValidateContentIdConstraints(ContentId, ContentKeys);
 
 			// Saving is a multi - phase process:
 			// 1) Create a new XML document, if needed. If we are working with a loaded document, we just use the existing one.
@@ -310,6 +318,13 @@ namespace Axinom.Cpix
 
 			if (referencedKeys.Except(existingKeys).Any())
 				throw new InvalidCpixDataException("A content key must exist for all keys referenced by DRM system signaling entries.");
+		}
+
+		private static void ValidateContentIdConstraints(string documentContentId, IEnumerable<ContentKey> contentKeys)
+		{
+			// CPIX 2.4: the content ID is either set for the whole document or per content key, not both.
+			if (documentContentId != null && contentKeys.Any(k => k.ContentId != null))
+				throw new InvalidCpixDataException("The document content ID and the content IDs of content keys are mutually exclusive.");
 		}
 
 		private static XmlDocument CreateNewXmlDocument()
@@ -450,6 +465,7 @@ namespace Axinom.Cpix
 				collection.ValidateCollectionStateAfterLoad();
 
 			ValidateConstraintsBetweenDrmSystemsAndContentKeys(document.DrmSystems, document.ContentKeys);
+			ValidateContentIdConstraints(document.ContentId, document.ContentKeys);
 
 			// Sounds good to go!
 			return document;
@@ -462,6 +478,9 @@ namespace Axinom.Cpix
 			DrmSystems = new DrmSystemCollection(this);
 			ContentKeyPeriods = new ContentKeyPeriodCollection(this);
 			UsageRules = new UsageRuleCollection(this);
+
+			// Loading replaces this with the version declared in the loaded document, if any.
+			_version = Constants.CpixVersion;
 		}
 
 		#region Internal API
@@ -495,7 +514,25 @@ namespace Axinom.Cpix
 			}
 		}
 
-		internal void ImportKeys(byte[] documentKey, byte[] macKey)
+		/// <summary>
+		/// Gets whether the loaded document uses several document keys, or document keys that
+		/// encrypt only some of the content keys (CPIX 2.4 DocumentKey@encryptsKey). We can read
+		/// such documents, but not add content keys or recipients to them, as this library
+		/// writes a single document key that encrypts all content keys.
+		/// </summary>
+		internal bool UsesMultipleDocumentKeys { get; private set; }
+
+		internal void MarkAsUsingMultipleDocumentKeys()
+		{
+			UsesMultipleDocumentKeys = true;
+		}
+
+		/// <summary>
+		/// Registers a document key that we decrypted from the loaded delivery data,
+		/// together with the MAC key from the same delivery data.
+		/// </summary>
+		/// <param name="contentKeyIds">The IDs of the content keys that the document key encrypts, or null if it encrypts all of them.</param>
+		internal void ImportLoadedDocumentKey(IReadOnlyCollection<Guid> contentKeyIds, byte[] documentKey, byte[] macKey)
 		{
 			if (documentKey == null)
 				throw new ArgumentNullException(nameof(documentKey));
@@ -509,8 +546,30 @@ namespace Axinom.Cpix
 			if (macKey.Length != Constants.MacKeyLengthInBytes)
 				throw new InvalidCpixDataException($"Invalid MAC key length. Expected {Constants.MacKeyLengthInBytes} bytes, received {macKey.Length} bytes.");
 
-			DocumentKey = documentKey;
-			MacKey = macKey;
+			_loadedDocumentKeys.Add(new LoadedDocumentKey(contentKeyIds, documentKey, macKey));
+
+			// A document key that encrypts all content keys is also used for any content keys
+			// that are added to the document (single document key, as in CPIX 2.3).
+			if (contentKeyIds == null && DocumentKey == null)
+			{
+				DocumentKey = documentKey;
+				MacKey = macKey;
+			}
+		}
+
+		/// <summary>
+		/// Finds the loaded document key and MAC key for decrypting a loaded content key.
+		/// Returns false if we could not decrypt the document key that encrypts it.
+		/// </summary>
+		internal bool TryGetLoadedDocumentKey(Guid contentKeyId, out byte[] documentKey, out byte[] macKey)
+		{
+			var match = _loadedDocumentKeys.FirstOrDefault(k => k.ContentKeyIds?.Contains(contentKeyId) == true)
+				?? _loadedDocumentKeys.FirstOrDefault(k => k.ContentKeyIds == null);
+
+			documentKey = match?.DocumentKey;
+			macKey = match?.MacKey;
+
+			return match != null;
 		}
 
 		/// <summary>
@@ -567,6 +626,31 @@ namespace Axinom.Cpix
 		private string _contentId;
 		private string _version;
 
+		// The document keys that we could decrypt from the loaded delivery data.
+		private readonly List<LoadedDocumentKey> _loadedDocumentKeys = new List<LoadedDocumentKey>();
+
+		private sealed class LoadedDocumentKey
+		{
+			public LoadedDocumentKey(IReadOnlyCollection<Guid> contentKeyIds, byte[] documentKey, byte[] macKey)
+			{
+				ContentKeyIds = contentKeyIds;
+				DocumentKey = documentKey;
+				MacKey = macKey;
+			}
+
+			/// <summary>
+			/// The IDs of the content keys that this document key encrypts, or null if it encrypts all of them.
+			/// </summary>
+			public IReadOnlyCollection<Guid> ContentKeyIds { get; }
+
+			public byte[] DocumentKey { get; }
+
+			/// <summary>
+			/// The MAC key from the same delivery data as the document key.
+			/// </summary>
+			public byte[] MacKey { get; }
+		}
+
 		private void VerifyAllSignaturesAndRememberSigners()
 		{
 			Func<EntityCollectionBase, string> tryGetCollectionSignatureReferenceUri = delegate (EntityCollectionBase collection)
@@ -596,7 +680,8 @@ namespace Axinom.Cpix
 
 			foreach (XmlElement signature in _xmlDocument.SelectNodes("/cpix:CPIX/ds:Signature", _namespaceManager))
 			{
-				var signedXml = new SignedXml(_xmlDocument);
+				// Accepts both Canonical XML 1.0 (CPIX 2.3 and older) and 1.1 (CPIX 2.4) signatures.
+				var signedXml = CryptographyHelpers.CreateSignedXml(_xmlDocument);
 				signedXml.LoadXml(signature);
 
 				// We verify all signatures using the data embedded within them.
@@ -720,10 +805,22 @@ namespace Axinom.Cpix
 		static CpixDocument()
 		{
 			// Load the XSD for CPIX and all the referenced schemas.
-			_schemaSet = LoadCpixSchema();
+			_schemaSet = LoadCpixSchema(lenient: true);
 		}
 
-		private static XmlSchemaSet LoadCpixSchema()
+		/// <summary>
+		/// Loads the CPIX 2.4 schema set.
+		/// </summary>
+		/// <param name="lenient">
+		/// If true, the official schema is relaxed to also accept things that real-world CPIX 2.4
+		/// producers (such as AWS SPEKE v2.1) still send although the official schema rejects them:
+		/// the HLS playlist name "master" (renamed to "multiVariant" in CPIX 2.4) and the
+		/// DocumentKey@Algorithm attribute (removed in CPIX 2.4). We use the lenient schema for
+		/// loading and for validating saved documents, so that such loaded content can pass through
+		/// unchanged. Anything this library writes itself is always in the official CPIX 2.4 form.
+		/// If false, the official schema is used as is.
+		/// </param>
+		internal static XmlSchemaSet LoadCpixSchema(bool lenient)
 		{
 			var schemaSet = new XmlSchemaSet();
 
@@ -747,13 +844,44 @@ namespace Axinom.Cpix
 			using (var reader = XmlReader.Create(stream, settings))
 				schemaSet.Add(null, reader);
 
+			XmlSchema cpixSchema;
+
 			using (var stream = assembly.GetManifestResourceStream("Axinom.Cpix.cpix.xsd"))
 			using (var reader = XmlReader.Create(stream, settings))
-				schemaSet.Add(null, reader);
+				cpixSchema = XmlSchema.Read(reader, null);
 
+			// The schema must be modified before it is added to the set, because adding preprocesses it.
+			if (lenient)
+				RelaxCpixSchema(cpixSchema);
+
+			schemaSet.Add(cpixSchema);
 			schemaSet.Compile();
 
 			return schemaSet;
+		}
+
+		/// <summary>
+		/// Modifies the official CPIX 2.4 schema (before compilation) as described in LoadCpixSchema().
+		/// </summary>
+		private static void RelaxCpixSchema(XmlSchema cpixSchema)
+		{
+			var playlistType = cpixSchema.Items.OfType<XmlSchemaSimpleType>().SingleOrDefault(t => t.Name == "PlaylistType")
+				?? throw new InvalidOperationException("The CPIX schema does not define PlaylistType.");
+
+			var playlistRestriction = playlistType.Content as XmlSchemaSimpleTypeRestriction
+				?? throw new InvalidOperationException("The CPIX schema PlaylistType is not a restriction.");
+
+			playlistRestriction.Facets.Add(new XmlSchemaEnumerationFacet { Value = Constants.LegacyMasterPlaylistType });
+
+			var documentKeyType = cpixSchema.Items.OfType<XmlSchemaComplexType>().SingleOrDefault(t => t.Name == "DocumentKeyType")
+				?? throw new InvalidOperationException("The CPIX schema does not define DocumentKeyType.");
+
+			documentKeyType.Attributes.Add(new XmlSchemaAttribute
+			{
+				Name = "Algorithm",
+				SchemaTypeName = new XmlQualifiedName("anyURI", XmlSchema.Namespace),
+				Use = XmlSchemaUse.Optional
+			});
 		}
 
 		// Contains all the XML Schema information required to validate a CPIX document.
