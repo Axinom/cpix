@@ -58,10 +58,43 @@ namespace Axinom.Cpix.Tests
 		}
 
 		[Fact]
-		public void Version_ByDefault_IsNull()
+		public void Version_ByDefault_Is24()
 		{
 			var document = new CpixDocument();
+			Assert.Equal("2.4", document.Version);
+		}
+
+		[Fact]
+		public void Version_ByDefault_IsSerialized()
+		{
+			var xmlDocument = TestHelpers.SaveToXml(new CpixDocument());
+
+			Assert.Equal("2.4", xmlDocument.DocumentElement.GetAttribute(DocumentRootElement.VersionAttributeName));
+		}
+
+		[Fact]
+		public void Version_WhenNotInLoadedDocument_RemainsNullAfterRoundtrip()
+		{
+			const string CpixWithoutVersion = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX xmlns=\"urn:dashif:org:cpix\" />";
+
+			var document = CpixDocument.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(CpixWithoutVersion)));
 			Assert.Null(document.Version);
+
+			document = TestHelpers.Reload(document);
+			Assert.Null(document.Version);
+		}
+
+		[Theory]
+		[InlineData("2.3")]
+		[InlineData("2.5")]
+		public void Version_WhenLoadedDocumentDeclaresOtherVersionAndIsValid_IsLoaded(string declaredVersion)
+		{
+			// Documents declaring other versions are accepted as long as they pass the CPIX 2.4 schema.
+			var cpix = $"<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"{declaredVersion}\" xmlns=\"urn:dashif:org:cpix\" />";
+
+			var document = CpixDocument.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(cpix)));
+
+			Assert.Equal(declaredVersion, document.Version);
 		}
 
 		[Fact]
@@ -84,7 +117,9 @@ namespace Axinom.Cpix.Tests
 
 		[Theory]
 		[InlineData(null)]
+		[InlineData("2.4")]
 		[InlineData("2.3")]
+		[InlineData("3.0")]
 		[InlineData("20.30")]
 		public void Version_WhenSetToVariousValues_SurvivesRoundtrip(string expectedVersion)
 		{
@@ -109,7 +144,9 @@ namespace Axinom.Cpix.Tests
 		[Theory]
 		[InlineData("")]
 		[InlineData("abcd")]
-		[InlineData("2.2")]
+		[InlineData("2")]
+		[InlineData("2x4")]
+		[InlineData("2.4.1")]
 		public void Version_WhenSetToVariousInvalidValues_ThrowsInvalidCpixDataException(string invalidVersion)
 		{
 			var document = new CpixDocument();

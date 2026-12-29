@@ -4,20 +4,76 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Xml;
+using System.Xml.Schema;
 
 namespace Axinom.Cpix.Tests
 {
 	internal static class TestHelpers
 	{
-		public static CpixDocument Reload(CpixDocument document, IReadOnlyCollection<X509Certificate2> decryptionCertificates = null)
+		/// <summary>
+		/// Saves and loads the document. By default, also checks that the saved document is valid
+		/// according to the official CPIX 2.4 schema (the library itself validates against a
+		/// lenient version of it, which also accepts some legacy values in loaded content).
+		/// </summary>
+		public static CpixDocument Reload(CpixDocument document, IReadOnlyCollection<X509Certificate2> decryptionCertificates = null, bool validateAgainstOfficialSchema = true)
 		{
 			var buffer = new MemoryStream();
 
 			document.Save(buffer);
+
+			if (validateAgainstOfficialSchema)
+			{
+				buffer.Position = 0;
+				ValidateAgainstOfficialSchema(buffer);
+			}
+
 			buffer.Position = 0;
 
 			return CpixDocument.Load(buffer, decryptionCertificates);
 		}
+
+		/// <summary>
+		/// Throws XmlSchemaValidationException if the XML is not valid according to the official CPIX 2.4 schema.
+		/// </summary>
+		public static void ValidateAgainstOfficialSchema(Stream xml)
+		{
+			var settings = new XmlReaderSettings
+			{
+				ValidationType = ValidationType.Schema,
+				CloseInput = false
+			};
+
+			settings.Schemas.Add(OfficialSchemaSet.Value);
+
+			using (var reader = XmlReader.Create(xml, settings))
+				while (reader.Read()) { }
+		}
+
+		/// <summary>
+		/// Saves the document and returns the saved XML.
+		/// </summary>
+		public static XmlDocument SaveToXml(CpixDocument document)
+		{
+			var buffer = new MemoryStream();
+			document.Save(buffer);
+			buffer.Position = 0;
+
+			var xml = new XmlDocument();
+			xml.Load(buffer);
+			return xml;
+		}
+
+		public static XmlNamespaceManager CreateNamespaceManager(XmlDocument xml)
+		{
+			var namespaces = new XmlNamespaceManager(xml.NameTable);
+			namespaces.AddNamespace("cpix", "urn:dashif:org:cpix");
+			namespaces.AddNamespace("pskc", "urn:ietf:params:xml:ns:keyprov:pskc");
+			namespaces.AddNamespace("ds", "http://www.w3.org/2000/09/xmldsig#");
+			return namespaces;
+		}
+
+		private static readonly Lazy<XmlSchemaSet> OfficialSchemaSet = new Lazy<XmlSchemaSet>(() => CpixDocument.LoadCpixSchema(lenient: false));
 
 		public static Tuple<Guid, byte[]> GenerateKeyData()
 		{

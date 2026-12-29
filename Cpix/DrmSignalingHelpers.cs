@@ -37,7 +37,7 @@ namespace Axinom.Cpix
 					ContentProtectionData = GenerateWidevineDashSignaling(key.Id),
 					HlsSignalingData = new HlsSignalingData
 					{
-						MasterPlaylistData = GenerateWidevineHlsMasterPlaylistSignaling(key.Id),
+						MultiVariantPlaylistData = GenerateWidevineHlsMultiVariantPlaylistSignaling(key.Id),
 						MediaPlaylistData = GenerateWidevineHlsMediaPlaylistSignaling(key.Id),
 					}
 				});
@@ -54,7 +54,7 @@ namespace Axinom.Cpix
 					KeyId = key.Id,
 					HlsSignalingData = new HlsSignalingData
 					{
-						MasterPlaylistData = GenerateFairPlayHlsMasterPlaylistSignaling(key.Id),
+						MultiVariantPlaylistData = GenerateFairPlayHlsMultiVariantPlaylistSignaling(key.Id),
 						MediaPlaylistData = GenerateFairPlayHlsMediaPlaylistSignaling(key.Id)
 					}
 				});
@@ -89,7 +89,7 @@ namespace Axinom.Cpix
 			return Convert.ToBase64String(psshBoxContents);
 		}
 
-		public static string GenerateWidevineHlsMasterPlaylistSignaling(Guid keyId)
+		public static string GenerateWidevineHlsMultiVariantPlaylistSignaling(Guid keyId)
 		{
 			return $"#EXT-X-SESSION-KEY:{GenerateWidevineHlsAttributes(keyId)}";
 		}
@@ -99,7 +99,7 @@ namespace Axinom.Cpix
 			return $"#EXT-X-KEY:{GenerateWidevineHlsAttributes(keyId)}";
 		}
 
-		public static string GenerateFairPlayHlsMasterPlaylistSignaling(Guid keyId, byte[] iv = null)
+		public static string GenerateFairPlayHlsMultiVariantPlaylistSignaling(Guid keyId, byte[] iv = null)
 		{
 			if (iv != null && iv.Length != 16)
 				throw new ArgumentException("IV must be exactly 16 bytes.");

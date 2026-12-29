@@ -18,10 +18,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\Resources\Schema\2.3\cpix.xsd" Link="cpix.xsd" />
-    <EmbeddedResource Include="..\Resources\Schema\2.3\pskc.xsd" Link="pskc.xsd" />
-    <EmbeddedResource Include="..\Resources\Schema\2.3\xenc-schema.xsd" Link="xenc-schema.xsd" />
-    <EmbeddedResource Include="..\Resources\Schema\2.3\xmldsig-core-schema.xsd" Link="xmldsig-core-schema.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.4\cpix.xsd" Link="cpix.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.4\pskc.xsd" Link="pskc.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.4\xenc-schema.xsd" Link="xenc-schema.xsd" />
+    <EmbeddedResource Include="..\Resources\Schema\2.4\xmldsig-core-schema.xsd" Link="xmldsig-core-schema.xsd" />
   </ItemGroup>
 
     <ItemGroup>

@@ -58,8 +58,31 @@ namespace Axinom.Cpix
 		};
 
 		/// <summary>
-		/// Valid Common Encryption protection scheme identifiers.
+		/// Valid values for the encryption scheme of new content keys: the Common Encryption
+		/// protection scheme names, and the HLS encryption methods that encrypt content (HLS also
+		/// defines NONE, which makes no sense for a content key).
 		/// </summary>
-		public static readonly string[] ValidCommonEncryptionSchemes = { "cenc", "cens", "cbc1", "cbcs" };
+		public static readonly string[] ValidCommonEncryptionSchemes = { "cenc", "cens", "cbc1", "cbcs", "AES-128", "SAMPLE-AES", "SAMPLE-AES-CTR" };
+
+		/// <summary>
+		/// The CPIX version that this library implements and writes into new documents.
+		/// </summary>
+		public const string CpixVersion = "2.4";
+
+		/// <summary>
+		/// The name CPIX 2.3 and older used for the HLS multiVariant playlist. We still accept it
+		/// when loading documents, because some producers use it in CPIX 2.4 documents too.
+		/// </summary>
+		public const string LegacyMasterPlaylistType = "master";
+
+		/// <summary>
+		/// Valid values of the HLS HDCP-LEVEL attribute (RFC 8216bis, clause 4.4.6.2).
+		/// </summary>
+		public static readonly string[] ValidHlsHdcpLevels = { "TYPE-0", "TYPE-1", "NONE" };
+
+		/// <summary>
+		/// Canonical XML 1.1 (comments omitted), which CPIX 2.4 requires for signatures.
+		/// </summary>
+		public const string CanonicalXml11Algorithm = "http://www.w3.org/2006/12/xml-c14n11";
 	}
 }

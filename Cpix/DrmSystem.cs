@@ -1,8 +1,4 @@
 ﻿using System;
-using System.IO;
-using System.Text;
-using System.Xml;
-using System.Xml.XPath;
 
 namespace Axinom.Cpix
 {
@@ -37,21 +33,30 @@ namespace Axinom.Cpix
 		public string ContentProtectionData { get; set; }
 
 		/// <summary>
-		/// Gets or sets the EXT-X-KEY URI data. This is the full data to be added in
-		/// the URI attribute of the EXT-X-KEY tag of a HLS playlist. This must be UTF-8
-		/// text without a byte order mark. This shall only be set when the content is
-		/// in the HLS format. The use of this element is deprecated. Using
-		/// HLSSignalingData is recommended.
+		/// Gets or sets the robustness level that is expected from the DRM system for
+		/// the representations encrypted with the referenced content key. The value is
+		/// DRM-specific and is used as the robustness attribute of the ContentProtection
+		/// element in a DASH manifest. In CPIX it is an attribute of the content
+		/// protection data, so it can only be set together with
+		/// <see cref="ContentProtectionData"/>.
 		/// </summary>
-		public string UriExtXKey { get; set; }
+		public string Robustness { get; set; }
 
 		/// <summary>
-		/// Gets or sets the HLS signaling data to be inserted in HLS master and/or
+		/// Gets or sets the HLS signaling data to be inserted in HLS multiVariant and/or
 		/// media playlists. The data includes #EXT-X-KEY or #EXT-X-SESSION-KEY
 		/// tags (depending on the playlist), along with potential proprietary tags.
 		/// This data shall not be associated with a hierarchical leaf key.
 		/// </summary>
 		public HlsSignalingData HlsSignalingData { get; set; }
+
+		/// <summary>
+		/// Gets or sets the value that this DRM system adds to the ALLOWED-CPC attribute of
+		/// the EXT-X-STREAM-INF tag in an HLS multiVariant playlist, in the format defined by
+		/// the HLS specification (for example "com.example.drm:SW/HW"). This is only
+		/// meaningful when an HLS playlist is created.
+		/// </summary>
+		public string HlsAllowedCpc { get; set; }
 
 		/// <summary>
 		/// Gets or sets the Smooth Streaming Protection Header data, to be used as
@@ -61,18 +66,12 @@ namespace Axinom.Cpix
 		/// </summary>
 		public string SmoothStreamingProtectionHeaderData { get; set; }
 
-		/// <summary>
-		/// Gets or sets the HDS signaling data, which is the full
-		/// "drmAdditionalHeader" XML element, intended to be used in a Flash media
-		/// manifest. This is a UTF-8 XML string without a byte order mark. This data
-		/// shall not be associated with a hierarchical leaf key.
-		/// </summary>
-		public string HdsSignalingData { get; set; }
-
-
 		internal override void ValidateNewEntity(CpixDocument document)
 		{
 			ValidateEntity();
+
+			if (Robustness != null && ContentProtectionData == null)
+				throw new InvalidCpixDataException("The robustness of a DRM system signaling entry can only be set together with its content protection data.");
 		}
 
 		internal override void ValidateLoadedEntity(CpixDocument document)
@@ -101,43 +100,7 @@ namespace Axinom.Cpix
 			}
 
 			if (ContentProtectionData != null)
-			{
-				try
-				{
-					var temp = new XPathDocument(XmlReader.Create(
-						new MemoryStream(Encoding.UTF8.GetBytes(ContentProtectionData)),
-						new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Fragment }));
-				}
-				catch (Exception ex)
-				{
-					throw new InvalidCpixDataException(
-						$"The content protection data must be a well-formed XML fragment. Error details: {ex.Message}", ex);
-				}
-			}
-
-			if (HdsSignalingData != null)
-			{
-				XPathDocument document;
-
-				try
-				{
-					document = new XPathDocument(XmlReader.Create(
-						new MemoryStream(Encoding.UTF8.GetBytes(HdsSignalingData)),
-						new XmlReaderSettings { ConformanceLevel = ConformanceLevel.Document }));
-				}
-				catch (Exception ex)
-				{
-					throw new InvalidCpixDataException(
-						$"The HDS signaling data must be a well-formed XML element. Error details: {ex.Message}", ex);
-				}
-
-				var navigator = document.CreateNavigator();
-
-				if (!(navigator.MoveToFirstChild() && navigator.LocalName.Equals("drmAdditionalHeader", StringComparison.InvariantCulture)))
-				{
-					throw new InvalidCpixDataException("The HDS signaling data must be the full \"drmAdditionalHeader\" XML element.");
-				}
-			}
+				XmlHelpers.ValidateWellFormedXmlFragment(ContentProtectionData, "The content protection data");
 		}
 	}
 }

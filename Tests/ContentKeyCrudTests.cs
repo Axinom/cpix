@@ -89,6 +89,36 @@ namespace Axinom.Cpix.Tests
 				Id = Guid.NewGuid(),
 				Value = null
 			})));
+
+			// CPIX 2.4 also allows the HLS encryption methods.
+			foreach (var hlsMethod in new[] { "AES-128", "SAMPLE-AES", "SAMPLE-AES-CTR" })
+			{
+				Assert.Null(Record.Exception(() => document.ContentKeys.Add(new ContentKey
+				{
+					Id = Guid.NewGuid(),
+					Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+					CommonEncryptionScheme = hlsMethod
+				})));
+			}
+
+			Assert.Null(Record.Exception(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				ContentId = "content-1"
+			})));
+			Assert.Null(Record.Exception(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				HdcpData = new HdcpData { HlsHdcpLevel = "TYPE-1" }
+			})));
+			Assert.Null(Record.Exception(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				HdcpData = new HdcpData { OutputProtectionData = "<OutputProtection schemeIdUri=\"urn:mpeg:dash:outputprotection:hdcp:2016\" value=\"2.2\" xmlns=\"urn:mpeg:dash:schema:mpd:2011\" />" }
+			})));
 		}
 
 		[Fact]
@@ -140,6 +170,120 @@ namespace Axinom.Cpix.Tests
 				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
 				CommonEncryptionScheme = "abcd"
 			}));
+			Assert.Throws<InvalidCpixDataException>(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				CommonEncryptionScheme = "aes-128"
+			}));
+			Assert.Throws<InvalidCpixDataException>(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				HdcpData = new HdcpData()
+			}));
+			Assert.Throws<InvalidCpixDataException>(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				HdcpData = new HdcpData { HlsHdcpLevel = "TYPE-2" }
+			}));
+			Assert.Throws<InvalidCpixDataException>(() => document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				HdcpData = new HdcpData { OutputProtectionData = "<OutputProtection>" }
+			}));
+		}
+
+		[Fact]
+		public void Load_WithUnknownCommonEncryptionScheme_Succeeds()
+		{
+			// The CPIX 2.4 schema allows any string, and we are lenient with documents made by others.
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\" commonEncryptionScheme=\"future-scheme\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList></CPIX>";
+
+			var document = CpixDocument.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Cpix)));
+
+			Assert.Equal("future-scheme", document.ContentKeys.Single().CommonEncryptionScheme);
+		}
+
+		[Fact]
+		public void Save_WithDocumentContentIdAndContentKeyContentId_Fails()
+		{
+			var document = new CpixDocument { ContentId = "document" };
+			document.ContentKeys.Add(new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[Constants.ValidContentKeyLengthsInBytes.First()],
+				ContentId = "key"
+			});
+
+			var ex = Assert.Throws<InvalidCpixDataException>(() => document.Save(new MemoryStream()));
+			Assert.Contains("mutually exclusive", ex.Message);
+		}
+
+		[Fact]
+		public void Load_WithDocumentContentIdAndContentKeyContentId_Fails()
+		{
+			const string Cpix = "<?xml version=\"1.0\" encoding=\"utf-8\"?><CPIX contentId=\"document\" version=\"2.4\" xmlns=\"urn:dashif:org:cpix\" xmlns:pskc=\"urn:ietf:params:xml:ns:keyprov:pskc\"><ContentKeyList><ContentKey kid=\"f8c80c25-690f-4736-8132-430e5c6994ce\" contentId=\"key\"><Data><pskc:Secret><pskc:PlainValue>AQIDBAUGBwgJCgECAwQFBg==</pskc:PlainValue></pskc:Secret></Data></ContentKey></ContentKeyList></CPIX>";
+
+			var ex = Assert.Throws<InvalidCpixDataException>(() => CpixDocument.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(Cpix))));
+			Assert.Contains("mutually exclusive", ex.Message);
+		}
+
+		[Fact]
+		public void RoundTrip_WithCpix24ContentKeyData_LoadsExpectedKey()
+		{
+			var contentKey = new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[] { 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 },
+				ContentId = "content-1",
+				CommonEncryptionScheme = "SAMPLE-AES",
+				HdcpData = new HdcpData
+				{
+					HlsHdcpLevel = "TYPE-0",
+					OutputProtectionData = "<OutputProtection schemeIdUri=\"urn:mpeg:dash:outputprotection:hdcp:2016\" value=\"1.4\" xmlns=\"urn:mpeg:dash:schema:mpd:2011\" />"
+				}
+			};
+
+			var document = new CpixDocument();
+			document.ContentKeys.Add(contentKey);
+			document.ContentKeys.AddSignature(TestHelpers.Certificate1WithPrivateKey);
+
+			document = TestHelpers.Reload(document);
+
+			var loadedKey = document.ContentKeys.Single();
+
+			Assert.Equal(contentKey.Value, loadedKey.Value);
+			Assert.Equal(contentKey.ContentId, loadedKey.ContentId);
+			Assert.Equal(contentKey.CommonEncryptionScheme, loadedKey.CommonEncryptionScheme);
+			Assert.Equal(contentKey.HdcpData.HlsHdcpLevel, loadedKey.HdcpData.HlsHdcpLevel);
+			Assert.Equal(contentKey.HdcpData.OutputProtectionData, loadedKey.HdcpData.OutputProtectionData);
+		}
+
+		[Fact]
+		public void RoundTrip_WithHdcpDataAndEncryptedKey_LoadsExpectedKey()
+		{
+			// HDCPData comes before Data in the content key element, which also contains the encrypted value.
+			var contentKey = new ContentKey
+			{
+				Id = Guid.NewGuid(),
+				Value = new byte[] { 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25 },
+				HdcpData = new HdcpData { HlsHdcpLevel = "NONE" }
+			};
+
+			var document = new CpixDocument();
+			document.ContentKeys.Add(contentKey);
+			document.Recipients.Add(new Recipient(TestHelpers.Certificate3WithPublicKey));
+
+			document = TestHelpers.Reload(document, new[] { TestHelpers.Certificate3WithPrivateKey });
+
+			var loadedKey = document.ContentKeys.Single();
+
+			Assert.Equal(contentKey.Value, loadedKey.Value);
+			Assert.Equal("NONE", loadedKey.HdcpData.HlsHdcpLevel);
+			Assert.Null(loadedKey.HdcpData.OutputProtectionData);
 		}
 
 		[Fact]

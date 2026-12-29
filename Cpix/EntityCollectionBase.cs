@@ -95,6 +95,11 @@ namespace Axinom.Cpix
 		internal virtual void ValidateCollectionStateBeforeSave()
 		{
 			ValidateEntitiesBeforeSave();
+
+			// A signature needs the container element to exist, but CPIX 2.4 does not allow
+			// empty containers. (Without signatures, an empty collection is simply not saved.)
+			if (Count == 0 && NewSigners.Any())
+				throw new InvalidOperationException("An empty collection cannot be signed, because CPIX 2.4 requires at least one item in each list. Add an item or remove the signature.");
 		}
 
 		/// <summary>

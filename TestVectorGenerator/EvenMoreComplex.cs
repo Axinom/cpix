@@ -48,6 +48,7 @@ The resulting output is still valid and all the signatures should successfully p
 			buffer.Position = 0;
 			// Loading the blank document means we will now use the above prefixes.
 			var document = CpixDocument.Load(buffer);
+			document.Version = "2.4";
 
 			const string complexLabel = "滆 柦柋牬 趉軨鄇 鶊鵱, 緳廞徲 鋑鋡髬 溮煡煟 綡蒚";
 

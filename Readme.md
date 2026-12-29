@@ -1,7 +1,9 @@
 Axinom CPIX library
 ===================
 
-A .NET Standard library for working with CPIX (Content Protection Information Exchange) documents, as defined by [DASH Industry Forum](http://dashif.org/guidelines/). This library implements CPIX version 2.3.
+A .NET Standard library for working with CPIX (Content Protection Information Exchange) documents, as defined by [DASH Industry Forum](http://dashif.org/guidelines/). This library implements CPIX version 2.4.
+
+CPIX 2.3 is available as a separate, frozen package: `Axinom.Cpix.V23` (namespace `Axinom.Cpix.V23`). Use it for integrations that must keep producing CPIX 2.3 documents. Both packages can be used side by side.
 
 Installation
 ============
@@ -19,6 +21,7 @@ The following features are implemented:
 
 * Content key save/load
 	* Supports 128-bit and 256-bit keys
+	* Content ID per content key, HDCP data
 * Usage rule save/load
 * Resolving content keys based on usage rules
 * Encryption of content keys (optional)
@@ -33,19 +36,38 @@ The following features are implemented:
 * Automatic document validation against CPIX XML schema
 * Delivery key identification based on X.509 certificates.
 * DRM system metadata
+	* Including content protection data robustness and HLS allowed CPC
+* Reading documents that use several document keys (`DocumentKey@encryptsKey`)
+	* Such documents can be loaded and saved, but content keys and recipients cannot be added to them. Documents written by this library always use a single document key.
 
 The following features are partially implemented:
 
 * Key periods and key period filters
-	* Read/write and basic validation. Content key resolution not implemented.
+	* Read/write and validation of the allowed combinations of `index`, `label`, `start`, `end`, `startOffset`, `endOffset` and `duration`. Content key resolution not implemented.
 
 The following features are NOT implemented:
 
 * Document update history
 * Minor metadata attributes (names/IDs/etc)
 * Hierarchical content keys
+* `HLSSignalingData@allowedCPC`
 
 Documents containing unimplemented features can still be processed - the unknown elements will simply be ignored on load and passed through without modification on save.
+
+CPIX 2.4 compatibility notes
+============================
+
+Changes compared to the CPIX 2.3 version of this library:
+
+* `URIExtXKey` and `HDSSignalingData` were removed from CPIX 2.4, together with `DrmSystem.UriExtXKey` and `DrmSystem.HdsSignalingData`. Documents containing them fail schema validation.
+* The HLS "master" playlist is called "multiVariant" in CPIX 2.4: `HlsSignalingData.MasterPlaylistData` is now `MultiVariantPlaylistData`, and `DrmSignalingHelpers.GenerateWidevineHlsMasterPlaylistSignaling()` and `GenerateFairPlayHlsMasterPlaylistSignaling()` are now `...MultiVariantPlaylistSignaling()`.
+* New documents get `version="2.4"`. Loaded documents keep the version they declare, and documents declaring other versions are accepted as long as they pass the CPIX 2.4 schema.
+* Signatures use Canonical XML 1.1, as CPIX 2.4 requires. Documents signed with Canonical XML 1.0 (such as those from the CPIX 2.3 library) can still be verified. Signing an element is refused if the document root has `xml:*` attributes, because .NET cannot canonicalize such elements correctly.
+* Every list in a CPIX 2.4 document must contain at least one item, so an empty collection cannot be signed.
+* `CommonEncryptionScheme` also accepts the HLS encryption methods `AES-128`, `SAMPLE-AES` and `SAMPLE-AES-CTR`. The value is only checked for new content keys.
+* `ContentKeyPeriod.Index` is now a `long?`, so it can hold the full unsigned 32-bit range.
+
+For compatibility with AWS SPEKE v2.1, which still sends some CPIX 2.3 constructs in CPIX 2.4 documents, loading also accepts the HLS playlist name "master" (read as multiVariant) and the `DocumentKey@Algorithm` attribute (ignored). Such loaded elements are passed through unchanged on save. Everything this library writes itself follows the official CPIX 2.4 schema.
 
 Cryptography
 ============
@@ -57,6 +79,7 @@ The set of supported cryptographic algorithms is:
 * HMAC-SHA512 - for encrypted content key MAC.
 * RSASSA-PKCS1-v1_5 - for digital signatures.
 * SHA-512 - for digital signature digest calculation.
+* Canonical XML 1.1 (comments omitted) - for digital signatures. Canonical XML 1.0 is also accepted when verifying.
 
 Documents using other algorithms may fail to load.
 

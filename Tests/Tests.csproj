@@ -61,6 +61,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cpix\Cpix.csproj" />
+    <!-- Only to create CPIX 2.3 documents (Canonical XML 1.0 signatures) that the main library must still load. -->
+    <ProjectReference Include="..\Cpix.V23\Cpix.V23.csproj" />
   </ItemGroup>
 
 </Project>

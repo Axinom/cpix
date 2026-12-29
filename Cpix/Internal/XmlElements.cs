@@ -196,23 +196,20 @@ namespace Axinom.Cpix.Internal
 		[XmlAttribute("kid")]
 		public Guid KeyId { get; set; }
 
+		[XmlAttribute("HLSAllowedCPC")]
+		public string HlsAllowedCpc { get; set; }
+
 		[XmlElement("PSSH")]
 		public string Pssh { get; set; }
 
 		[XmlElement]
-		public string ContentProtectionData { get; set; }
-
-		[XmlElement("URIExtXKey")]
-		public string UriExtXKey { get; set; }
+		public ContentProtectionDataElement ContentProtectionData { get; set; }
 
 		[XmlElement("HLSSignalingData")]
 		public List<HlsSignalingDataElement> HlsSignalingData { get; set; } = new List<HlsSignalingDataElement>();
 
 		[XmlElement]
 		public string SmoothStreamingProtectionHeaderData { get; set; }
-
-		[XmlElement("HDSSignalingData")]
-		public string HdsSignalingData { get; set; }
 
 		/// <summary>
 		/// Performs basic sanity check to ensure that all required fields are filled.
@@ -224,7 +221,25 @@ namespace Axinom.Cpix.Internal
 				throw new InvalidCpixDataException(
 					"There can be only one HLSSignalingData element when the playlist attribute is not present for any such element.");
 			}
+
+			// The schema only requires the playlist values to be unique, so a document can pass
+			// it with both the official "multiVariant" and the legacy "master" value that we
+			// also accept on load. Both mean the same playlist, so only one of them is allowed.
+			if (HlsSignalingData.Count(d => d.IsMultiVariantPlaylistData) > 1)
+			{
+				throw new InvalidCpixDataException(
+					"There can be only one HLSSignalingData element for the multiVariant playlist (\"multiVariant\", or the legacy \"master\").");
+			}
 		}
+	}
+
+	public sealed class ContentProtectionDataElement
+	{
+		[XmlAttribute("robustness")]
+		public string Robustness { get; set; }
+
+		[XmlText]
+		public string Value { get; set; } = string.Empty;
 	}
 
 	[XmlRoot("DRMSystem", Namespace = Constants.CpixNamespace)]
@@ -235,6 +250,22 @@ namespace Axinom.Cpix.Internal
 
 		[XmlText]
 		public string Value { get; set; } = string.Empty;
+
+		/// <summary>
+		/// Whether the data is for the multiVariant playlist. CPIX 2.3 and older called this
+		/// playlist "master", and some producers still use that name in CPIX 2.4 documents.
+		/// </summary>
+		internal bool IsMultiVariantPlaylistData =>
+			string.Equals(Playlist, HlsPlaylistType.MultiVariant, StringComparison.InvariantCulture) ||
+			string.Equals(Playlist, Constants.LegacyMasterPlaylistType, StringComparison.InvariantCulture);
+
+		/// <summary>
+		/// Whether the data is for the media playlist. Data without a playlist attribute goes
+		/// into the media playlist.
+		/// </summary>
+		internal bool IsMediaPlaylistData =>
+			Playlist == null ||
+			string.Equals(Playlist, HlsPlaylistType.Media, StringComparison.InvariantCulture);
 	}
 	#endregion
 
@@ -246,14 +277,17 @@ namespace Axinom.Cpix.Internal
 		public string Id { get; set; }
 
 		[XmlIgnore]
-		public int? Index { get; set; }
+		public long? Index { get; set; }
 
 		[XmlAttribute("index")]
 		public string IndexAsXmlString
 		{
-			get => Index?.ToString();
-			set => Index = value != null ? (int?)int.Parse(value) : null;
+			get => Index?.ToString(CultureInfo.InvariantCulture);
+			set => Index = value != null ? (long?)long.Parse(value, CultureInfo.InvariantCulture) : null;
 		}
+
+		[XmlAttribute("label")]
+		public string Label { get; set; }
 
 		[XmlIgnore]
 		public DateTimeOffset? Start { get; set; }
@@ -277,6 +311,37 @@ namespace Axinom.Cpix.Internal
 			get => End?.ToString("O");
 			set => End = value != null ? (DateTimeOffset?)DateTimeOffset.Parse(value, null, DateTimeStyles.AssumeUniversal) : null;
 		}
+
+		// The offsets and the duration are xs:duration values, such as "PT1H30M".
+		[XmlIgnore]
+		public TimeSpan? StartOffset { get; set; }
+
+		[XmlAttribute("startOffset")]
+		public string StartOffsetAsXmlString
+		{
+			get => StartOffset != null ? XmlConvert.ToString(StartOffset.Value) : null;
+			set => StartOffset = value != null ? (TimeSpan?)XmlConvert.ToTimeSpan(value) : null;
+		}
+
+		[XmlIgnore]
+		public TimeSpan? EndOffset { get; set; }
+
+		[XmlAttribute("endOffset")]
+		public string EndOffsetAsXmlString
+		{
+			get => EndOffset != null ? XmlConvert.ToString(EndOffset.Value) : null;
+			set => EndOffset = value != null ? (TimeSpan?)XmlConvert.ToTimeSpan(value) : null;
+		}
+
+		[XmlIgnore]
+		public TimeSpan? Duration { get; set; }
+
+		[XmlAttribute("duration")]
+		public string DurationAsXmlString
+		{
+			get => Duration != null ? XmlConvert.ToString(Duration.Value) : null;
+			set => Duration = value != null ? (TimeSpan?)XmlConvert.ToTimeSpan(value) : null;
+		}
 	}
 
 	#endregion
@@ -293,6 +358,14 @@ namespace Axinom.Cpix.Internal
 
 		[XmlAttribute("commonEncryptionScheme")]
 		public string CommonEncryptionScheme { get; set; }
+
+		[XmlAttribute("contentId")]
+		public string ContentId { get; set; }
+
+		// The schema requires HDCPData to come before Data, and XmlSerializer writes
+		// elements in declaration order.
+		[XmlElement("HDCPData")]
+		public HdcpDataElement HdcpData { get; set; }
 
 		[XmlElement]
 		public DataElement Data { get; set; }
@@ -360,6 +433,19 @@ namespace Axinom.Cpix.Internal
 			}
 		}
 	}
+
+	[XmlRoot("HDCPData", Namespace = Constants.CpixNamespace)]
+	public sealed class HdcpDataElement
+	{
+		[XmlAttribute("HLSHDCPLevel")]
+		public string HlsHdcpLevel { get; set; }
+
+		/// <summary>
+		/// The DASH OutputProtection XML fragment, base64-encoded.
+		/// </summary>
+		[XmlElement("HDCPOutputProtectionData")]
+		public string OutputProtectionData { get; set; }
+	}
 	#endregion
 
 	#region Cryptographic elements (shared)
@@ -418,8 +504,13 @@ namespace Axinom.Cpix.Internal
 		[XmlElement]
 		public DeliveryKeyElement DeliveryKey { get; set; }
 
-		[XmlElement]
-		public DocumentKeyElement DocumentKey { get; set; }
+		/// <summary>
+		/// CPIX 2.4 allows several document keys, each encrypting the content keys listed in
+		/// its encryptsKey attribute. This library writes a single document key that encrypts
+		/// all content keys.
+		/// </summary>
+		[XmlElement("DocumentKey")]
+		public DocumentKeyElement[] DocumentKeys { get; set; }
 
 		[XmlElement("MACMethod")]
 		public MacMethodElement MacMethod { get; set; }
@@ -431,13 +522,20 @@ namespace Axinom.Cpix.Internal
 		{
 			// DeliveryKey was already checked by CpixDocument or we would not have gotten here.
 
-			if (DocumentKey == null)
+			if (DocumentKeys == null || DocumentKeys.Length == 0)
 				throw new NotSupportedException("DeliveryData/DocumentKey element is missing.");
 
 			if (MacMethod == null)
 				throw new NotSupportedException("DeliveryData/MacMethod element is missing.");
 
-			DocumentKey.LoadTimeValidate();
+			foreach (var documentKey in DocumentKeys)
+				documentKey.LoadTimeValidate();
+
+			// Per the CPIX 2.4 spec, the encryptsKey attribute shall be present if there are
+			// several document keys. Without it, we could not tell which key encrypts what.
+			if (DocumentKeys.Length > 1 && DocumentKeys.Any(k => k.EncryptsKey == null))
+				throw new InvalidCpixDataException("Every DeliveryData/DocumentKey element must have the encryptsKey attribute when there are several of them.");
+
 			MacMethod.LoadTimeValidate();
 		}
 	}
@@ -471,19 +569,49 @@ namespace Axinom.Cpix.Internal
 
 	public sealed class DocumentKeyElement
 	{
-		[XmlAttribute]
-		public string Algorithm { get; set; }
+		// CPIX 2.3 had an Algorithm attribute here. CPIX 2.4 removed it, because the
+		// algorithm is always AES-256-CBC. We don't map it, so it is ignored in documents
+		// that still have it (they load through our lenient schema).
+
+		/// <summary>
+		/// The IDs of the content keys that this document key encrypts. The CPIX 2.4 spec
+		/// text says this is a space-delimited list, while its schema allows a single ID.
+		/// Null means that the document key encrypts all content keys.
+		/// </summary>
+		[XmlAttribute("encryptsKey")]
+		public string EncryptsKey { get; set; }
 
 		[XmlElement]
 		public DataElement Data { get; set; }
+
+		/// <summary>
+		/// Gets the content key IDs from the encryptsKey attribute, or null if it is not present.
+		/// </summary>
+		internal IReadOnlyCollection<Guid> GetEncryptedKeyIds()
+		{
+			if (EncryptsKey == null)
+				return null;
+
+			try
+			{
+				return EncryptsKey
+					.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+					.Select(Guid.Parse)
+					.ToList();
+			}
+			catch (FormatException ex)
+			{
+				throw new InvalidCpixDataException("DeliveryData/DocumentKey/@encryptsKey must contain content key IDs.", ex);
+			}
+		}
 
 		/// <summary>
 		/// Performs basic sanity check to ensure that all required fields are filled.
 		/// </summary>
 		internal void LoadTimeValidate()
 		{
-			if (Algorithm != Constants.Aes256CbcAlgorithm)
-				throw new NotSupportedException("Only the following algorithm is supported for the document key: " + Constants.Aes256CbcAlgorithm);
+			if (EncryptsKey != null && GetEncryptedKeyIds().Count == 0)
+				throw new InvalidCpixDataException("DeliveryData/DocumentKey/@encryptsKey must not be empty.");
 
 			if (Data == null)
 				throw new InvalidCpixDataException("DeliveryData/DocumentKey/Data element is missing.");
